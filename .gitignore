@@ -1,0 +1,6 @@
+.DS_Store
+.build/
+.build-cache/
+.build-native/
+.swiftpm/
+dist/

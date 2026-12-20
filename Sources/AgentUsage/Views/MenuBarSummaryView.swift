@@ -3,7 +3,7 @@ import SwiftUI
 
 public struct MenuBarSummaryView: View {
     @ObservedObject public var store: UsageDashboardStore
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
 
     public init(store: UsageDashboardStore) {
         self.store = store
@@ -48,8 +48,11 @@ public struct MenuBarSummaryView: View {
 
             HStack(spacing: 8) {
                 Button {
-                    openWindow(id: "dashboard")
-                    NSApp.activate(ignoringOtherApps: true)
+                    let store = self.store
+                    dismiss()
+                    DispatchQueue.main.async {
+                        DashboardWindowController.shared.show(store: store)
+                    }
                 } label: {
                     Text("打开完整看板")
                         .font(.system(size: 12, weight: .semibold))

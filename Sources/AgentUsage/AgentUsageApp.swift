@@ -37,16 +37,30 @@ struct AgentUsageMain {
     }
 }
 
+@MainActor
+final class AgentUsageAppDelegate: NSObject, NSApplicationDelegate {
+    static let sharedStore = UsageDashboardStore()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.sharedStore.startIfNeeded()
+        DashboardWindowController.shared.show(store: Self.sharedStore)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        DashboardWindowController.shared.show(store: Self.sharedStore)
+        return true
+    }
+}
+
 struct AgentUsageApp: App {
-    @StateObject private var store = UsageDashboardStore()
+    @NSApplicationDelegateAdaptor(AgentUsageAppDelegate.self) private var appDelegate
+    @ObservedObject private var store = AgentUsageAppDelegate.sharedStore
 
     var body: some Scene {
-        Window("Agent 用量看板", id: "dashboard") {
-            DashboardView(store: store)
-        }
-        .defaultSize(width: 1120, height: 760)
-        .windowResizability(.contentMinSize)
-
         MenuBarExtra {
             MenuBarSummaryView(store: store)
         } label: {

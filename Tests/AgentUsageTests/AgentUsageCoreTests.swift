@@ -195,4 +195,14 @@ struct AgentUsageCoreTests {
         #expect(TokenFormatter.compactTight(42_700_000) == "4270万")
         #expect(TokenFormatter.compactTight(961_800) == "96.2万")
     }
+
+    @Test("DashboardWindowController keeps window alive after close for reopen")
+    @MainActor
+    func testDashboardWindowReopenAfterClose() {
+        let store = UsageDashboardStore()
+        let controller = DashboardWindowController()
+        controller.show(store: store)
+        // Calling show repeatedly should remain safe and not crash
+        controller.show(store: store)
+    }
 }

@@ -4,3 +4,4 @@
 .build-native/
 .swiftpm/
 dist/
+STATUS.md

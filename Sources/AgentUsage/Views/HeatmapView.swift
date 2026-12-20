@@ -58,18 +58,7 @@ public struct HeatmapView: View {
                 Spacer()
                 legendView
             }
-            .frame(height: 24)
-            .overlay(alignment: .center) {
-                if let hovered = hoveredDay {
-                    hoveredInlineSummary(hovered)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                } else if let selectedKey = selectedDayKey,
-                          let selected = days.first(where: { $0.dateKey == selectedKey }) {
-                    hoveredInlineSummary(selected)
-                        .allowsHitTesting(false)
-                }
-            }
+            .frame(height: 22)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 6) {
@@ -159,34 +148,97 @@ public struct HeatmapView: View {
         .padding(16)
         .background(cardBackground)
         .overlay(cardBorder)
+        .overlay(alignment: .topTrailing) {
+            if let activeDay = activePopoverDay {
+                dayDetailPopoverCard(
+                    day: activeDay,
+                    isPinned: hoveredDay == nil && selectedDayKey == activeDay.dateKey
+                )
+                .padding(.top, 44)
+                .padding(.trailing, 16)
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func hoveredInlineSummary(_ day: DayAggregate) -> some View {
-        let topAgents = day.byAgent
+    private var activePopoverDay: DayAggregate? {
+        if let hoveredDay { return hoveredDay }
+        if let selectedKey = selectedDayKey {
+            return days.first(where: { $0.dateKey == selectedKey })
+        }
+        return nil
+    }
+
+    private func dayDetailPopoverCard(day: DayAggregate, isPinned: Bool) -> some View {
+        let sortedAgents = day.byAgent
             .filter { $0.value.total > 0 }
             .sorted { $0.value.total > $1.value.total }
-            .prefix(3)
-            .map { "\($0.key.displayName) \(TokenFormatter.compactTight($0.value.total))" }
-            .joined(separator: " · ")
 
-        return HStack(spacing: 6) {
-            Text(day.dateKey)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            Text("·")
-            Text(day.totalTokens > 0 ? "\(TokenFormatter.compact(day.totalTokens)) Tokens" : "无调用")
-                .font(.system(size: 11, weight: .semibold))
-            if !topAgents.isEmpty {
-                Text("(\(topAgents))")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.82))
-                    .lineLimit(1)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(day.dateKey)
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if isPinned {
+                    Button {
+                        selectedDayKey = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("关闭选中详情")
+                }
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(day.totalTokens > 0 ? TokenFormatter.compact(day.totalTokens) : "无调用")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(day.totalTokens > 0 ? Color.green : .secondary)
+                if day.totalTokens > 0 {
+                    Text("Tokens · \(day.requestCount)次")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if !sortedAgents.isEmpty {
+                Divider()
+                VStack(spacing: 5) {
+                    ForEach(sortedAgents.prefix(4), id: \.key) { agent, breakdown in
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(agent.accentColor)
+                                .frame(width: 6.5, height: 6.5)
+                            Text(agent.displayName)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(TokenFormatter.compactTight(breakdown.total))
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(Color(red: 0.11, green: 0.14, blue: 0.18), in: Capsule())
+        .padding(12)
+        .frame(width: 214)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(colorScheme == .dark ? Color(red: 0.14, green: 0.16, blue: 0.20).opacity(0.96) : Color(NSColor.windowBackgroundColor).opacity(0.97))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.12), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14), radius: 12, x: 0, y: 4)
+        .allowsHitTesting(isPinned)
     }
 
     private var legendView: some View {

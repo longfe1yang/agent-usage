@@ -22,9 +22,6 @@ public struct DashboardView: View {
                         thresholds: store.metrics.heatmapThresholds,
                         selectedDayKey: $store.selectedDayKey
                     )
-                    if let selectedDay = store.selectedDayAggregate {
-                        selectedDayBanner(selectedDay)
-                    }
                     bottomSplitRow
                 }
                 .padding(18)
@@ -121,7 +118,8 @@ public struct DashboardView: View {
             }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 10)
+        .padding(.top, 15)
+        .padding(.bottom, 13)
         .background(colorScheme == .dark ? Color(red: 0.09, green: 0.10, blue: 0.13) : Color(NSColor.controlBackgroundColor).opacity(0.6))
     }
 
@@ -193,7 +191,7 @@ public struct DashboardView: View {
             kpiCard(
                 title: "累计总 Token（\(store.selectedRange.rawValue)）",
                 value: TokenFormatter.compact(m.totalTokens.total),
-                subtitle: "输入 \(TokenFormatter.compactTight(m.totalTokens.input)) · 输出 \(TokenFormatter.compactTight(m.totalTokens.output)) · 缓存 \(TokenFormatter.compactTight(m.totalTokens.cached))",
+                subtitle: "输入\(TokenFormatter.compactTight(m.totalTokens.input)) · 输出\(TokenFormatter.compactTight(m.totalTokens.output)) · 缓存\(TokenFormatter.compactTight(m.totalTokens.cached))",
                 badge: nil,
                 badgePositive: true
             )
@@ -254,56 +252,12 @@ public struct DashboardView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.72)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardFill))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(cardStroke, lineWidth: 1))
-    }
-
-    // MARK: - Selected Day Drilldown Banner
-
-    private func selectedDayBanner(_ day: DayAggregate) -> some View {
-        let sortedAgents = day.byAgent
-            .filter { $0.value.total > 0 }
-            .sorted { $0.value.total > $1.value.total }
-
-        return HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("已选中日期：\(day.dateKey)")
-                    .font(.system(size: 12, weight: .semibold))
-                Text("当日总计 \(TokenFormatter.compact(day.totalTokens)) Tokens（\(day.requestCount) 次调用）")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            HStack(spacing: 10) {
-                ForEach(sortedAgents, id: \.key) { agent, breakdown in
-                    HStack(spacing: 5) {
-                        Circle().fill(agent.accentColor).frame(width: 7, height: 7)
-                        Text("\(agent.displayName) \(TokenFormatter.compactTight(breakdown.total))")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.primary.opacity(0.06)))
-                }
-            }
-
-            Button {
-                store.selectedDayKey = nil
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 1))
     }
 
     // MARK: - Bottom 60 / 40 Split

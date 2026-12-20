@@ -7,9 +7,13 @@ public struct HeatmapView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var hoveredDay: DayAggregate?
+    @State private var hoveredAnchor: CGRect?
+    @State private var selectedAnchor: CGRect?
+    @State private var cardSize: CGSize = .zero
 
     private let cellSize: CGFloat = 12
     private let cellSpacing: CGFloat = 3
+    private let coordSpaceName = "heatmapCardSpace"
 
     private var weeks: [[DayAggregate?]] {
         guard !days.isEmpty else { return [] }
@@ -38,11 +42,10 @@ public struct HeatmapView: View {
             if let firstDay = col.compactMap({ $0 }).first {
                 let m = cal.component(.month, from: firstDay.date)
                 if m != lastMonth {
-                    // Avoid crowded label right next to previous
                     if let prev = result.last, idx - prev.colIndex < 3 {
                         continue
                     }
-                    result.append((idx, "\(m)月"))
+                    result.append((colIndex: idx, title: "\(m)月"))
                     lastMonth = m
                 }
             }
@@ -64,7 +67,7 @@ public struct HeatmapView: View {
                 HStack(alignment: .top, spacing: 6) {
                     // Weekday labels (Mon / Wed / Fri)
                     VStack(alignment: .trailing, spacing: cellSpacing) {
-                        Color.clear.frame(height: 14) // align with month row
+                        Color.clear.frame(height: 14)
                         ForEach(0..<7, id: \.self) { row in
                             Group {
                                 if row == 1 {
@@ -85,7 +88,6 @@ public struct HeatmapView: View {
                     .frame(width: 26)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        // Month header row
                         ZStack(alignment: .leading) {
                             Color.clear.frame(
                                 width: CGFloat(max(1, weeks.count)) * (cellSize + cellSpacing),
@@ -99,40 +101,12 @@ public struct HeatmapView: View {
                             }
                         }
 
-                        // 53 x 7 grid
                         HStack(spacing: cellSpacing) {
                             ForEach(Array(weeks.enumerated()), id: \.offset) { _, col in
                                 VStack(spacing: cellSpacing) {
                                     ForEach(0..<7, id: \.self) { row in
                                         if let day = col[row] {
-                                            let level = UsageAggregator.heatmapLevel(for: day.totalTokens, thresholds: thresholds)
-                                            let isSelected = selectedDayKey == day.dateKey
-                                            let isHovered = hoveredDay?.dateKey == day.dateKey
-                                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                                .fill(cellColor(for: level))
-                                                .frame(width: cellSize, height: cellSize)
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                                        .strokeBorder(
-                                                            isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.6) : Color.clear),
-                                                            lineWidth: isSelected ? 1.5 : 1
-                                                        )
-                                                )
-                                                .onHover { inside in
-                                                    if inside {
-                                                        hoveredDay = day
-                                                    } else if hoveredDay?.dateKey == day.dateKey {
-                                                        hoveredDay = nil
-                                                    }
-                                                }
-                                                .onTapGesture {
-                                                    if selectedDayKey == day.dateKey {
-                                                        selectedDayKey = nil
-                                                    } else {
-                                                        selectedDayKey = day.dateKey
-                                                    }
-                                                }
-                                                .help(tooltipText(for: day))
+                                            heatmapCell(for: day)
                                         } else {
                                             Color.clear.frame(width: cellSize, height: cellSize)
                                         }
@@ -148,26 +122,98 @@ public struct HeatmapView: View {
         .padding(16)
         .background(cardBackground)
         .overlay(cardBorder)
-        .overlay(alignment: .topTrailing) {
-            if let activeDay = activePopoverDay {
-                dayDetailPopoverCard(
-                    day: activeDay,
-                    isPinned: hoveredDay == nil && selectedDayKey == activeDay.dateKey
-                )
-                .padding(.top, 44)
-                .padding(.trailing, 16)
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { cardSize = proxy.size }
+                    .onChange(of: proxy.size) { newSize in cardSize = newSize }
+            }
+        )
+        .coordinateSpace(name: coordSpaceName)
+        .overlay(alignment: .topLeading) {
+            if let active = activePopoverState {
+                let offset = popoverOrigin(for: active.day, anchor: active.anchor, in: cardSize)
+                dayDetailPopoverCard(day: active.day, isPinned: active.isPinned)
+                    .offset(x: offset.x, y: offset.y)
+                    .transition(.opacity)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .zIndex(10)
     }
 
-    private var activePopoverDay: DayAggregate? {
-        if let hoveredDay { return hoveredDay }
-        if let selectedKey = selectedDayKey {
-            return days.first(where: { $0.dateKey == selectedKey })
+    private func heatmapCell(for day: DayAggregate) -> some View {
+        let level = UsageAggregator.heatmapLevel(for: day.totalTokens, thresholds: thresholds)
+        let isSelected = selectedDayKey == day.dateKey
+        let isHovered = hoveredDay?.dateKey == day.dateKey
+
+        return GeometryReader { geo in
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                .fill(cellColor(for: level))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                        .strokeBorder(
+                            isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.6) : Color.clear),
+                            lineWidth: isSelected ? 1.5 : 1
+                        )
+                )
+                .onHover { inside in
+                    if inside {
+                        hoveredDay = day
+                        hoveredAnchor = geo.frame(in: .named(coordSpaceName))
+                    } else if hoveredDay?.dateKey == day.dateKey {
+                        hoveredDay = nil
+                        hoveredAnchor = nil
+                    }
+                }
+                .onTapGesture {
+                    if selectedDayKey == day.dateKey {
+                        selectedDayKey = nil
+                        selectedAnchor = nil
+                    } else {
+                        selectedDayKey = day.dateKey
+                        selectedAnchor = geo.frame(in: .named(coordSpaceName))
+                    }
+                }
+        }
+        .frame(width: cellSize, height: cellSize)
+    }
+
+    private var activePopoverState: (day: DayAggregate, anchor: CGRect, isPinned: Bool)? {
+        if let hoveredDay, let hoveredAnchor {
+            return (hoveredDay, hoveredAnchor, false)
+        }
+        if let selectedKey = selectedDayKey,
+           let selected = days.first(where: { $0.dateKey == selectedKey }),
+           let selectedAnchor {
+            return (selected, selectedAnchor, true)
         }
         return nil
+    }
+
+    /// Smart 4-quadrant placement relative to the hovered/selected cell:
+    /// - Default: opens down-right (popover's top-left near cursor).
+    /// - Near right edge: flips left (popover's top-right near cursor).
+    /// - Near bottom edge: flips up (popover's bottom-left / bottom-right near cursor).
+    private func popoverOrigin(for day: DayAggregate, anchor: CGRect, in container: CGSize) -> CGPoint {
+        let popW: CGFloat = 216
+        let agentRows = min(4, day.byAgent.values.filter { $0.total > 0 }.count)
+        let popH: CGFloat = agentRows > 0 ? (82 + CGFloat(agentRows) * 19) : 68
+        let gap: CGFloat = 10
+        let edgePad: CGFloat = 10
+
+        let preferRightX = anchor.maxX + gap
+        let flipLeftX = anchor.minX - gap - popW
+        var x = (preferRightX + popW <= container.width - edgePad) ? preferRightX : flipLeftX
+        x = max(edgePad, min(x, max(edgePad, container.width - popW - edgePad)))
+
+        // Upper half opens downward (top-left/top-right near cursor);
+        // lower half opens upward (bottom-left/bottom-right near cursor) and may
+        // gracefully float slightly beyond the card border without clipping.
+        let y: CGFloat = (anchor.midY <= container.height * 0.58)
+            ? (anchor.maxY + gap)
+            : (anchor.minY - gap - popH)
+
+        return CGPoint(x: x, y: y)
     }
 
     private func dayDetailPopoverCard(day: DayAggregate, isPinned: Bool) -> some View {
@@ -175,7 +221,7 @@ public struct HeatmapView: View {
             .filter { $0.value.total > 0 }
             .sorted { $0.value.total > $1.value.total }
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 Text(day.dateKey)
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -184,6 +230,7 @@ public struct HeatmapView: View {
                 if isPinned {
                     Button {
                         selectedDayKey = nil
+                        selectedAnchor = nil
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 13))
@@ -196,7 +243,7 @@ public struct HeatmapView: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(day.totalTokens > 0 ? TokenFormatter.compact(day.totalTokens) : "无调用")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(day.totalTokens > 0 ? Color.green : .secondary)
                 if day.totalTokens > 0 {
@@ -208,7 +255,7 @@ public struct HeatmapView: View {
 
             if !sortedAgents.isEmpty {
                 Divider()
-                VStack(spacing: 5) {
+                VStack(spacing: 4) {
                     ForEach(sortedAgents.prefix(4), id: \.key) { agent, breakdown in
                         HStack(spacing: 6) {
                             Circle()
@@ -227,17 +274,17 @@ public struct HeatmapView: View {
                 }
             }
         }
-        .padding(12)
-        .frame(width: 214)
+        .padding(11)
+        .frame(width: 216)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(colorScheme == .dark ? Color(red: 0.14, green: 0.16, blue: 0.20).opacity(0.96) : Color(NSColor.windowBackgroundColor).opacity(0.97))
+                .fill(colorScheme == .dark ? Color(red: 0.14, green: 0.16, blue: 0.20).opacity(0.97) : Color(NSColor.windowBackgroundColor).opacity(0.98))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.12), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14), radius: 12, x: 0, y: 4)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 14, x: 0, y: 5)
         .allowsHitTesting(isPinned)
     }
 
@@ -275,18 +322,6 @@ public struct HeatmapView: View {
             default: return Color(red: 0.13, green: 0.43, blue: 0.22)
             }
         }
-    }
-
-    private func tooltipText(for day: DayAggregate) -> String {
-        if day.totalTokens == 0 {
-            return "\(day.dateKey)：无调用记录"
-        }
-        let breakdown = day.byAgent
-            .filter { $0.value.total > 0 }
-            .sorted { $0.value.total > $1.value.total }
-            .map { "\($0.key.displayName): \(TokenFormatter.compact($0.value.total))" }
-            .joined(separator: " | ")
-        return "\(day.dateKey) · \(TokenFormatter.compact(day.totalTokens)) Tokens\n\(breakdown)"
     }
 
     private var cardBackground: some View {

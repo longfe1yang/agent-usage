@@ -3,6 +3,7 @@ import SwiftUI
 public struct DashboardView: View {
     @ObservedObject public var store: UsageDashboardStore
     @Environment(\.colorScheme) private var colorScheme
+    @State private var showingShareSheet = false
 
     public init(store: UsageDashboardStore) {
         self.store = store
@@ -33,6 +34,9 @@ public struct DashboardView: View {
         .frame(minWidth: 960, minHeight: 680)
         .onAppear {
             store.startIfNeeded()
+        }
+        .sheet(isPresented: $showingShareSheet) {
+            SharePosterSheet(store: store)
         }
     }
 
@@ -74,6 +78,21 @@ public struct DashboardView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .help("开启后将「千问办公」按字符估算的 Token 计入总账")
+
+            Button {
+                showingShareSheet = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("分享")
+                        .font(.system(size: 12))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+            }
+            .buttonStyle(.bordered)
+            .help("生成 9:16 竖屏用量战报图片")
 
             Button {
                 Task { await store.refresh(forceFullRescan: false) }

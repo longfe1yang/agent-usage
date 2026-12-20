@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import AgentUsage
@@ -204,5 +205,25 @@ struct AgentUsageCoreTests {
         controller.show(store: store)
         // Calling show repeatedly should remain safe and not crash
         controller.show(store: store)
+    }
+
+    @Test("SharePosterRenderer exports exact 1080x1920 9:16 PNG for both 6m and 1y heatmaps")
+    @MainActor
+    func testSharePoster9x16Export() {
+        let store = UsageDashboardStore()
+        for period in ShareHeatmapPeriod.allCases {
+            let png = SharePosterRenderer.renderPNGData(
+                metrics: store.metrics,
+                rangeTitle: "全部",
+                scopeSubtitle: "全机 AI Agent 统计",
+                heatmapPeriod: period,
+                theme: .dark
+            )
+            #expect(png != nil)
+            if let png, let rep = NSBitmapImageRep(data: png) {
+                #expect(rep.pixelsWide == 1080)
+                #expect(rep.pixelsHigh == 1920)
+            }
+        }
     }
 }

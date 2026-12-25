@@ -15,19 +15,26 @@ struct AgentUsageMain {
                     cache: ScanCache(cacheURL: cacheURL))
                 let (records, statuses) = await coordinator.scanAll(forceFullRescan: CommandLine.arguments.contains("--full"))
                 let elapsed = Date().timeIntervalSince(start)
-                let metrics = UsageAggregator.compute(
-                    allRecords: records,
-                    statuses: statuses,
-                    selectedAgents: Set(AgentKind.allCases),
-                    includeEstimated: CommandLine.arguments.contains("--include-estimated"),
-                    range: .all
-                )
-                print(String(format: "Scanned in %.2fs | Total: %@ | Today: %@ | ActiveDays: %d | Streak: %d",
+                let historical = CommandLine.arguments.contains("--historical")
+                let selected: Set<AgentKind> = codexOnly ? [.codex] : Set(AgentKind.allCases)
+                let includeEstimated = CommandLine.arguments.contains("--include-estimated")
+                let saved = historical ? CodexAccountCache().load() : nil
+                let metrics = historical
+                    ? HistoricalUsage.compute(localRecords: records, localStatuses: statuses, official: saved?.usage, officialIsCached: saved != nil, selectedAgents: selected, includeEstimated: includeEstimated, range: .all)
+                    : UsageAggregator.compute(allRecords: records, statuses: statuses, selectedAgents: selected, includeEstimated: includeEstimated, range: .all)
+                print(String(format: "Scanned in %.2fs | Total: %@ | %@: %@ | ActiveDays: %d | Streak: %d",
                              elapsed,
-                             TokenFormatter.compact(metrics.totalTokens.total),
-                             TokenFormatter.compact(metrics.todayTokens),
+                             metrics.totalTokensLabel,
+                             historical ? "Yesterday" : "Today",
+                             historical ? metrics.cutoffTokensLabel : TokenFormatter.compact(metrics.todayTokens),
                              metrics.activeDays,
                              metrics.currentStreak))
+                if historical {
+                    print("HISTORICAL cutoff=\(metrics.historicalCutoff ?? "-") total=\(metrics.totalTokens.total) official=\(metrics.totalTokens.officialTokens) yesterday=\(metrics.todayTokens) reportedDays=\(metrics.officialCodexReportedDays ?? 0)")
+                    for day in metrics.dailySeries {
+                        print("DAY \(day.dateKey) total=\(day.totalTokens) official=\(day.breakdown.officialTokens) codexReturned=\(day.officialCodexAvailable.map(String.init) ?? "-") localRequests=\(day.requestCount)")
+                    }
+                }
                 for rank in metrics.agentRanks {
                     print("  - \(rank.agent.displayName) [\(rank.precisionBadge)]: \(TokenFormatter.compact(rank.tokens.total)) (\(rank.activeDays)d) | \(rank.status.note)")
                 }
@@ -76,7 +83,7 @@ struct AgentUsageApp: App {
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "bolt.fill")
-                Text(TokenFormatter.compactTight(store.metrics.todayTokens))
+                Text("昨 " + store.metrics.cutoffTokensLabel)
                     .monospacedDigit()
             }
         }

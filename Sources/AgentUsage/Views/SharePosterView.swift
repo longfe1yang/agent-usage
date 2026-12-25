@@ -138,7 +138,7 @@ public struct SharePosterCanvas: View {
             Spacer()
 
             if metrics.currentStreak > 0 {
-                Text("连续活跃 \(metrics.currentStreak) 天 🔥")
+                Text("连续有记录 \(metrics.currentStreak) 天")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(isDark ? Color(red: 0.45, green: 0.94, blue: 0.62) : Color(red: 0.08, green: 0.52, blue: 0.25))
                     .padding(.horizontal, 12)
@@ -178,11 +178,11 @@ public struct SharePosterCanvas: View {
     private var heroCard: some View {
         VStack(spacing: 14) {
             VStack(spacing: 4) {
-                Text(metrics.totalTokens.historicalIndex > 0 ? "累计消耗 Tokens（历史索引按更新时间归档）" : "累计消耗 Tokens")
+                Text(metrics.totalTokens.historicalIndex > 0 ? "累计 Tokens（含索引归档）" : "累计 Tokens · 截至昨日")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(secondaryText)
 
-                Text(TokenFormatter.compact(metrics.totalTokens.total))
+                Text(metrics.totalTokensLabel)
                     .font(.system(size: 46, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(isDark ? Color(red: 0.88, green: 1.0, blue: 0.93) : primaryText)
@@ -194,19 +194,29 @@ public struct SharePosterCanvas: View {
                 .frame(height: 1)
 
             HStack(spacing: 0) {
-                heroSubMetric(title: "输入", value: TokenFormatter.compactTight(metrics.totalTokens.input))
-                Rectangle().fill(cardStroke).frame(width: 1, height: 28)
-                heroSubMetric(title: "输出", value: TokenFormatter.compactTight(metrics.totalTokens.output))
-                Rectangle().fill(cardStroke).frame(width: 1, height: 28)
-                heroSubMetric(title: "缓存命中", value: TokenFormatter.compactTight(metrics.totalTokens.cached))
-                if metrics.totalTokens.historicalIndex > 0 {
+                if metrics.officialCodexReportedDays != nil {
+                    heroSubMetric(title: "Codex 官方", value: metrics.missingOfficialRange ? "未返回" : TokenFormatter.compactTight(metrics.totalTokens.officialTokens))
+                    if !metrics.codexOnly {
+                        Rectangle().fill(cardStroke).frame(width: 1, height: 28)
+                        heroSubMetric(title: "其他来源", value: TokenFormatter.compactTight(metrics.totalTokens.total - metrics.totalTokens.officialTokens))
+                    }
                     Rectangle().fill(cardStroke).frame(width: 1, height: 28)
-                    heroSubMetric(title: "历史索引", value: TokenFormatter.compactTight(metrics.totalTokens.historicalIndex))
+                    heroSubMetric(title: "昨日用量", value: metrics.cutoffTokensLabel)
+                } else {
+                    heroSubMetric(title: "输入", value: TokenFormatter.compactTight(metrics.totalTokens.input))
+                    Rectangle().fill(cardStroke).frame(width: 1, height: 28)
+                    heroSubMetric(title: "输出", value: TokenFormatter.compactTight(metrics.totalTokens.output))
+                    Rectangle().fill(cardStroke).frame(width: 1, height: 28)
+                    heroSubMetric(title: "缓存命中", value: TokenFormatter.compactTight(metrics.totalTokens.cached))
+                    if metrics.totalTokens.historicalIndex > 0 {
+                        Rectangle().fill(cardStroke).frame(width: 1, height: 28)
+                        heroSubMetric(title: "历史索引", value: TokenFormatter.compactTight(metrics.totalTokens.historicalIndex))
+                    }
                 }
             }
 
             HStack(spacing: 14) {
-                statChip(label: "日均", value: TokenFormatter.compactTight(metrics.dailyAverage))
+                statChip(label: "日均", value: metrics.codexOnly && metrics.missingOfficialRange ? "—" : TokenFormatter.compactTight(metrics.dailyAverage))
                 Text("·").foregroundStyle(secondaryText)
                 if let peak = metrics.peakDay {
                     statChip(label: "峰值", value: "\(TokenFormatter.compactTight(peak.tokens)) (\(peak.dateKey.suffix(5)))")
@@ -214,7 +224,7 @@ public struct SharePosterCanvas: View {
                     statChip(label: "峰值", value: "-")
                 }
                 Text("·").foregroundStyle(secondaryText)
-                statChip(label: "活跃", value: "\(metrics.activeDays)天")
+                statChip(label: "活跃", value: metrics.codexOnly && metrics.missingOfficialRange ? "—" : "\(metrics.activeDays)天")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -300,6 +310,7 @@ public struct SharePosterCanvas: View {
                                     let lvl = UsageAggregator.heatmapLevel(for: day.totalTokens, thresholds: metrics.heatmapThresholds)
                                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                                         .fill(heatmapCellColor(level: lvl))
+                                        .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(day.officialCodexAvailable == false ? Color.orange.opacity(0.8) : Color.clear, lineWidth: 0.8))
                                         .frame(width: cellSize, height: cellSize)
                                 } else {
                                     Color.clear.frame(width: cellSize, height: cellSize)
@@ -344,7 +355,7 @@ public struct SharePosterCanvas: View {
                 .foregroundStyle(primaryText)
 
             if rankedAgentsToShow.isEmpty {
-                Text("当前筛选范围暂无消耗记录")
+                Text(metrics.hasUnreportedOfficialDays ? "当前筛选范围官方日期未返回" : "当前筛选范围暂无已记录消耗")
                     .font(.system(size: 12))
                     .foregroundStyle(secondaryText)
             } else {
@@ -353,7 +364,7 @@ public struct SharePosterCanvas: View {
                         HStack(spacing: 10) {
                             HStack(spacing: 6) {
                                 Circle().fill(row.agent.accentColor).frame(width: 8, height: 8)
-                                Text(row.agent.displayName)
+                                Text(row.agent.displayName + (row.officialReportedDays != nil ? " · 官方" : ""))
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(primaryText)
                                     .lineLimit(1)
@@ -401,8 +412,8 @@ public struct SharePosterCanvas: View {
                     VStack(spacing: 4) {
                         stackedBarColumn(day: day, maxTotal: maxDayTotal, maxHeight: 74)
                         Text(String(day.dateKey.suffix(5)))
+                            .foregroundStyle(day.officialCodexAvailable == false ? Color.orange : secondaryText)
                             .font(.system(size: 8.5, design: .monospaced))
-                            .foregroundStyle(secondaryText)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
@@ -449,8 +460,13 @@ public struct SharePosterCanvas: View {
     // MARK: - Footer
 
     private var footerSection: some View {
-        Text("Agent 用量看板 · 纯本地统计 · \(DateKeyHelper.key(from: generatedDate))")
-            .font(.system(size: 11, design: .monospaced))
+        Text(metrics.historicalCutoff.map { end in
+            "Agent 用量看板 · 截至 \(end)" + (metrics.officialCodexReportedDays != nil
+                ? "\n官方日期未返回不计（橙框/日期）· 各源原始日期" + (metrics.officialCodexIsCached ? " · 缓存" : "")
+                : " · 本地日志")
+        } ?? "Agent 用量看板 · \(DateKeyHelper.key(from: generatedDate))")
+            .font(.system(size: 10, design: .monospaced))
+            .multilineTextAlignment(.center)
             .foregroundStyle(secondaryText.opacity(0.8))
             .frame(maxWidth: .infinity)
     }

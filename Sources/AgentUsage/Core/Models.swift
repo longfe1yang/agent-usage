@@ -61,16 +61,20 @@ public struct TokenBreakdown: Codable, Hashable, Sendable {
     /// Thread-level historical totals without per-call dates or token-type detail.
     /// Included in total, never included in input/output/cached.
     public var historicalIndex: Int64
+    /// Official account totals are unclassified. Optional for v3 local cache compatibility.
+    public var officialAccount: Int64?
+    public var officialTokens: Int64 { officialAccount ?? 0 }
 
     public static let zero = TokenBreakdown(input: 0, output: 0, cached: 0, reasoning: 0, total: 0)
 
-    public init(input: Int64 = 0, output: Int64 = 0, cached: Int64 = 0, reasoning: Int64 = 0, total: Int64? = nil, historicalIndex: Int64 = 0) {
+    public init(input: Int64 = 0, output: Int64 = 0, cached: Int64 = 0, reasoning: Int64 = 0, total: Int64? = nil, historicalIndex: Int64 = 0, officialAccount: Int64? = nil) {
         self.input = max(0, input)
         self.output = max(0, output)
         self.cached = max(0, cached)
         self.reasoning = max(0, reasoning)
         self.historicalIndex = max(0, historicalIndex)
-        let computed = self.input + self.output + self.historicalIndex
+        self.officialAccount = officialAccount.map { max(0, $0) }
+        let computed = self.input + self.output + self.historicalIndex + (self.officialAccount ?? 0)
         if let explicit = total, explicit > 0 {
             self.total = explicit
         } else {
@@ -85,6 +89,9 @@ public struct TokenBreakdown: Codable, Hashable, Sendable {
         reasoning += other.reasoning
         total += other.total
         historicalIndex += other.historicalIndex
+        if officialAccount != nil || other.officialAccount != nil {
+            officialAccount = officialTokens + other.officialTokens
+        }
     }
 
     public static func + (lhs: TokenBreakdown, rhs: TokenBreakdown) -> TokenBreakdown {
@@ -194,6 +201,8 @@ public struct DayAggregate: Identifiable, Equatable, Sendable {
     public var byAgent: [AgentKind: TokenBreakdown]
     public var requestCount: Int
     public var unloggedCloudSessions: [AgentKind: Int] = [:]
+    /// nil = Codex not in scope; false = no source bucket (unknown), true = explicitly returned.
+    public var officialCodexAvailable: Bool? = nil
 
     public var id: String { dateKey }
 }
@@ -205,10 +214,13 @@ public struct AgentRankRow: Identifiable, Equatable, Sendable {
     public var activeDays: Int
     public var isEstimated: Bool
     public var status: AgentSourceStatus
+    /// nil = local source; 0 = no official date buckets in the selected range.
+    public var officialReportedDays: Int? = nil
 
     public var id: String { agent.rawValue }
 
     public var precisionBadge: String {
+        if let officialReportedDays { return officialReportedDays > 0 ? "官方" : "待同步" }
         if status.health == .error { return "不完整" }
         if tokens.historicalIndex > 0 {
             return tokens.historicalIndex == tokens.total ? "索引" : "混合"

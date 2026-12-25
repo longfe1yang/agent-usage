@@ -70,6 +70,12 @@ public struct DailyTrendChartView: View {
                         tokens: b.historicalIndex
                     ))
                 }
+                if b.officialTokens > 0 {
+                    result.append(ChartSegmentPoint(
+                        id: "\(day.dateKey)#official", date: day.date, dateKey: day.dateKey,
+                        seriesName: "官方未拆分", color: Color(red: 0.12, green: 0.62, blue: 0.74),
+                        tokens: b.officialTokens))
+                }
                 if b.output > 0 {
                     result.append(ChartSegmentPoint(
                         id: "\(day.dateKey)#output",
@@ -98,6 +104,7 @@ public struct DailyTrendChartView: View {
                 ("缓存命中", Color(red: 0.13, green: 0.77, blue: 0.37)),
                 ("输出", Color(red: 0.58, green: 0.35, blue: 0.96)),
                 ("历史索引", Color(red: 0.83, green: 0.60, blue: 0.25)),
+                ("官方未拆分", Color(red: 0.12, green: 0.62, blue: 0.74)),
             ].filter { item in points.contains { $0.seriesName == item.0 } }
         }
     }
@@ -105,7 +112,7 @@ public struct DailyTrendChartView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("每日 Token 调用总量")
+                Text("每日 Token 用量")
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
                 Picker("", selection: $stackMode) {
@@ -122,20 +129,28 @@ public struct DailyTrendChartView: View {
                     Image(systemName: "chart.bar.xaxis")
                         .font(.system(size: 26))
                         .foregroundStyle(.secondary)
-                    Text("所选时间范围内暂无调用记录")
+                    Text(series.contains(where: { $0.officialCodexAvailable == false }) ? "暂无已返回/已记录用量" : "所选时间范围内暂无记录")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, minHeight: 200)
             } else {
-                Chart(points) { pt in
+                Chart {
+                  ForEach(points) { pt in
                     BarMark(
                         x: .value("日期", pt.date, unit: .day),
                         y: .value("Token", pt.tokens)
                     )
                     .foregroundStyle(pt.color)
                     .cornerRadius(2)
+                  }
+                  ForEach(series.filter { $0.officialCodexAvailable == false }) { day in
+                    PointMark(x: .value("日期", day.date, unit: .day), y: .value("未返回", 0))
+                        .foregroundStyle(Color.orange).symbolSize(12)
+                  }
                 }
+                .chartXScale(domain: (Calendar.current.startOfDay(for: series.first?.date ?? Date()))...(
+                    Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: series.last?.date ?? Date())) ?? Date()))
                 .chartYAxis {
                     AxisMarks(position: .leading) { val in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
@@ -173,6 +188,10 @@ public struct DailyTrendChartView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
+                if series.contains(where: { $0.officialCodexAvailable == false }) {
+                    Text("橙点：官方日期未返回；该日柱形仅表示已记录部分。")
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
             }
         }
         .padding(16)

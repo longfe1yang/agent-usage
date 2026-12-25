@@ -40,6 +40,30 @@ public struct DashboardMetrics: Sendable {
     public var agentRanks: [AgentRankRow]
     public var todayByAgent: [(AgentKind, Int64)]
     public var todayUnloggedCloudSessions: [(AgentKind, Int)]
+    /// Historical UI uses the anchor date (yesterday), not today's partial activity.
+    public var historicalCutoff: String? = nil
+    public var officialCodexReportedDays: Int? = nil
+    public var officialCodexLatestDate: String? = nil
+    public var officialCodexIsCached: Bool = false
+
+    public var codexOnly: Bool { agentRanks.count == 1 && agentRanks.first?.agent == .codex }
+    public var missingOfficialRange: Bool { officialCodexReportedDays == 0 }
+    public var hasUnreportedOfficialDays: Bool { dailySeries.contains { $0.officialCodexAvailable == false } }
+    public var cutoffDay: DayAggregate? {
+        guard let historicalCutoff else { return nil }
+        return heatmapDays.last(where: { $0.dateKey == historicalCutoff })
+    }
+    public var cutoffTokensLabel: String {
+        if cutoffDay?.officialCodexAvailable == false {
+            if codexOnly || todayTokens == 0 { return "未返回" }
+            return TokenFormatter.compact(todayTokens) + "（部分）"
+        }
+        return TokenFormatter.compact(todayTokens)
+    }
+    public var totalTokensLabel: String {
+        if codexOnly && missingOfficialRange { return "未返回" }
+        return TokenFormatter.compact(totalTokens.total)
+    }
 }
 
 public enum UsageAggregator {
@@ -50,7 +74,8 @@ public enum UsageAggregator {
         includeEstimated: Bool,
         range: TimeRangeFilter,
         now: Date = Date(),
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        yearToDateReferenceYear: Int? = nil
     ) -> DashboardMetrics {
         let filteredRecords = allRecords.filter { rec in
             guard selectedAgents.contains(rec.agent) else { return false }
@@ -104,7 +129,7 @@ public enum UsageAggregator {
                 let d = calendar.date(byAdding: .day, value: -89, to: now) ?? now
                 return DateKeyHelper.key(from: d, calendar: calendar)
             case .yearToDate:
-                let y = calendar.component(.year, from: now)
+                let y = yearToDateReferenceYear ?? calendar.component(.year, from: now)
                 return String(format: "%04d-01-01", y)
             case .all:
                 return nil

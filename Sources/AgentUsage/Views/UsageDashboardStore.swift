@@ -19,20 +19,38 @@ public final class UsageDashboardStore: ObservableObject {
     @Published public private(set) var lastUpdated: Date?
     @Published public private(set) var metrics: DashboardMetrics
 
+    @Published private(set) var codexAccountSnapshot: CodexAccountSnapshot?
+    @Published private(set) var isRefreshingCodexAccount = false
+    @Published private(set) var codexAccountError: String?
+    @Published private(set) var codexAccountIsCached = false
+
+    private let codexAccountClient: CodexAccountClient
+    private let codexAccountCache: CodexAccountCache
+
     private var allRecords: [DailyAgentUsage] = []
     private var statuses: [AgentSourceStatus] = []
     private let coordinator: UsageScanCoordinator
     private var autoRefreshTask: Task<Void, Never>?
 
-    public init(coordinator: UsageScanCoordinator = UsageScanCoordinator()) {
+    public convenience init(coordinator: UsageScanCoordinator = UsageScanCoordinator()) {
+        self.init(coordinator: coordinator, codexAccountClient: CodexAccountClient(), codexAccountCache: CodexAccountCache())
+    }
+
+    init(coordinator: UsageScanCoordinator, codexAccountClient: CodexAccountClient, codexAccountCache: CodexAccountCache) {
         self.coordinator = coordinator
-        self.metrics = UsageAggregator.compute(
-            allRecords: [],
-            statuses: [],
+        self.codexAccountClient = codexAccountClient
+        self.codexAccountCache = codexAccountCache
+        self.metrics = HistoricalUsage.compute(
+            localRecords: [],
+            localStatuses: [],
+            official: nil,
             selectedAgents: Set(AgentKind.allCases),
             includeEstimated: false,
             range: .days30
         )
+        self.codexAccountSnapshot = codexAccountCache.load()
+        self.codexAccountIsCached = codexAccountSnapshot != nil
+        recompute()
     }
 
     public func startIfNeeded() {
@@ -53,6 +71,8 @@ public final class UsageDashboardStore: ObservableObject {
     public func refresh(forceFullRescan: Bool = false) async {
         guard !isScanning else { return }
         isScanning = true
+        // Official network availability must never block the local scan/UI.
+        Task { await refreshCodexAccount() }
         let coordinator = self.coordinator
         let result = await Task.detached(priority: .userInitiated) {
             await coordinator.scanAll(forceFullRescan: forceFullRescan)
@@ -62,6 +82,50 @@ public final class UsageDashboardStore: ObservableObject {
         self.lastUpdated = Date()
         self.isScanning = false
         recompute()
+    }
+
+    func refreshCodexAccount() async {
+        guard !isRefreshingCodexAccount else { return }
+        isRefreshingCodexAccount = true
+        let client = codexAccountClient
+        let cache = codexAccountCache
+        let outcome = await Task.detached(priority: .utility) { () -> Result<CodexAccountSnapshot, Error> in
+            do { return .success(try client.fetch()) }
+            catch { return .failure(error) }
+        }.value
+        switch outcome {
+        case .success(let snapshot):
+            if snapshot.usage.dailyUsageBuckets == nil {
+                codexAccountIsCached = codexAccountSnapshot != nil
+                codexAccountError = "官方接口未返回日期明细"
+                isRefreshingCodexAccount = false
+                recompute()
+                return
+            }
+            codexAccountSnapshot = snapshot
+            codexAccountIsCached = false
+            codexAccountError = nil
+            // Store only the normalized numeric snapshot, not auth or raw replies.
+            do { try cache.save(snapshot) }
+            catch { codexAccountError = "已获取官方数据，但缓存保存失败" }
+        case .failure(let error):
+            codexAccountIsCached = codexAccountSnapshot != nil
+            codexAccountError = (error as? CodexAccountError)?.errorDescription ?? "官方账户数据读取失败"
+        }
+        isRefreshingCodexAccount = false
+        recompute()
+    }
+
+    /// Details are only shown on demand, never mixed into historical chart or total.
+    var codexLocalDetail: (tokens: TokenBreakdown, requests: Int, dateKey: String?)? {
+        guard lastUpdated != nil else { return nil }
+        let end = metrics.historicalCutoff ?? ""
+        let day = selectedDayKey.flatMap { $0 <= end ? $0 : nil }
+        let rows = allRecords.filter { row in
+            row.agent == .codex && (day.map { selected in row.dateKey == selected }
+                ?? HistoricalUsage.includes(row.dateKey, range: selectedRange))
+        }
+        return (rows.reduce(.zero) { $0 + $1.tokens }, rows.reduce(0) { $0 + $1.requestCount }, day)
     }
 
     public func toggleAgent(_ agent: AgentKind) {
@@ -80,6 +144,8 @@ public final class UsageDashboardStore: ObservableObject {
     public func selectAllAgents() {
         selectedAgents = Set(AgentKind.allCases)
     }
+
+    var isCodexOnlySelected: Bool { selectedAgents == [.codex] }
 
     public var isAllAgentsSelected: Bool {
         selectedAgents.count == AgentKind.allCases.count
@@ -104,9 +170,11 @@ public final class UsageDashboardStore: ObservableObject {
     }
 
     private func recompute() {
-        self.metrics = UsageAggregator.compute(
-            allRecords: allRecords,
-            statuses: statuses,
+        self.metrics = HistoricalUsage.compute(
+            localRecords: allRecords,
+            localStatuses: statuses,
+            official: codexAccountSnapshot?.usage,
+            officialIsCached: codexAccountIsCached,
             selectedAgents: selectedAgents,
             includeEstimated: includeEstimated,
             range: selectedRange

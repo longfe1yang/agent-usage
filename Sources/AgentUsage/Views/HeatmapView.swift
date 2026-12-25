@@ -152,7 +152,7 @@ public struct HeatmapView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                         .strokeBorder(
-                            isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.6) : Color.clear),
+                            isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.6) : (day.officialCodexAvailable == false ? Color.orange.opacity(0.65) : Color.clear)),
                             lineWidth: isSelected ? 1.5 : 1
                         )
                 )
@@ -179,8 +179,8 @@ public struct HeatmapView: View {
     }
 
     private var activePopoverState: (day: DayAggregate, anchor: CGRect, isPinned: Bool)? {
-        if let hoveredDay, let hoveredAnchor {
-            return (hoveredDay, hoveredAnchor, false)
+        if let hoveredDay, let hoveredAnchor, let refreshed = days.first(where: { $0.dateKey == hoveredDay.dateKey }) {
+            return (refreshed, hoveredAnchor, false)
         }
         if let selectedKey = selectedDayKey,
            let selected = days.first(where: { $0.dateKey == selectedKey }),
@@ -200,6 +200,7 @@ public struct HeatmapView: View {
         let popH: CGFloat = (agentRows > 0 ? (82 + CGFloat(agentRows) * 19) : 68)
             + (day.breakdown.historicalIndex > 0 ? 22 : 0)
             + (day.unloggedCloudSessions.isEmpty ? 0 : 22)
+            + (day.officialCodexAvailable == nil ? 0 : 22)
         let gap: CGFloat = 10
         let edgePad: CGFloat = 10
 
@@ -244,17 +245,24 @@ public struct HeatmapView: View {
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(day.totalTokens > 0 ? TokenFormatter.compact(day.totalTokens) : "无调用")
+                Text(day.totalTokens > 0 ? TokenFormatter.compact(day.totalTokens) : (day.officialCodexAvailable == false ? "未返回" : "0"))
                     .font(.system(size: 17, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(day.totalTokens > 0 ? Color.green : .secondary)
                 if day.totalTokens > 0 {
-                    Text(day.breakdown.historicalIndex > 0 ? "Tokens · 日志 \(day.requestCount) 次" : "Tokens · \(day.requestCount)次")
+                    Text(day.officialCodexAvailable != nil ? (day.requestCount > 0 ? "Tokens · 本地 \(day.requestCount) 次" : "Tokens") : (day.breakdown.historicalIndex > 0 ? "Tokens · 日志 \(day.requestCount) 次" : "Tokens · \(day.requestCount)次"))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                 }
             }
 
+            if day.officialCodexAvailable == false {
+                Text("Codex 官方未返回 · 仅已记录")
+                    .font(.system(size: 10)).foregroundStyle(.orange)
+            } else if day.officialCodexAvailable == true {
+                Text("官方 Codex \(TokenFormatter.integer(day.breakdown.officialTokens)) Token")
+                    .font(.system(size: 10)).foregroundStyle(.blue)
+            }
             if day.breakdown.historicalIndex > 0 {
                 Text("索引归档 \(TokenFormatter.compactTight(day.breakdown.historicalIndex))（非实际调用日）")
                     .font(.system(size: 10))
@@ -279,7 +287,7 @@ public struct HeatmapView: View {
                             Circle()
                                 .fill(agent.accentColor)
                                 .frame(width: 6.5, height: 6.5)
-                            Text(agent.displayName)
+                            Text(agent.displayName + (agent == .codex && day.officialCodexAvailable == true ? " · 官方" : ""))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
@@ -319,6 +327,11 @@ public struct HeatmapView: View {
             Text("多")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
+            if days.contains(where: { $0.officialCodexAvailable == false }) {
+                RoundedRectangle(cornerRadius: 2).strokeBorder(Color.orange.opacity(0.7), lineWidth: 1)
+                    .frame(width: 11, height: 11)
+                Text("官方未返回").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
         }
     }
 

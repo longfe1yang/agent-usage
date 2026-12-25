@@ -16,19 +16,32 @@ public struct DashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     agentFilterRow
+                    if store.isCodexOnlySelected {
+                        CodexAccountView(store: store)
+                    }
+                    HStack {
+                        Text("历史用量统计")
+                            .font(.system(size: 14, weight: .semibold))
+                        Spacer()
+                        Text("统计截至 \(store.metrics.historicalCutoff ?? "—")")
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
                     kpiGrid
-                    if store.metrics.heatmapDays.contains(where: { $0.breakdown.historicalIndex > 0 }) {
-                        Label("Codex 历史索引按最后更新时间归档；热力图、峰值和活跃天数包含非精确日期。", systemImage: "info.circle")
+                    if store.metrics.hasUnreportedOfficialDays || store.metrics.officialCodexIsCached {
+                        Label(store.metrics.officialCodexIsCached
+                              ? "官方数据为上次成功缓存；未返回日期未计入。"
+                              : "存在官方未返回日期；总量仅含已返回/已记录数据，非完整用量。",
+                              systemImage: "info.circle")
                             .font(.system(size: 11))
                             .foregroundStyle(.orange)
                     }
-                    if !store.metrics.todayUnloggedCloudSessions.isEmpty {
-                        let summary = store.metrics.todayUnloggedCloudSessions
-                            .map { "\($0.0.displayName) \($0.1) 个" }
-                            .joined(separator: "、")
-                        Label("检测到今日桌面云端会话（\(summary)），客户端未落盘本地 Token 日志，未计入 Token 总量。", systemImage: "icloud")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.blue)
+                    if !store.isCodexOnlySelected && store.metrics.officialCodexReportedDays != nil {
+                        Text("各来源按原始日期汇总；官方账户 Token 与本地日志不重复累加，日界线可能不同。")
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    if store.metrics.heatmapDays.contains(where: { $0.breakdown.historicalIndex > 0 }) {
+                        Label("历史索引按最后更新时间归档，非精确调用日期。", systemImage: "info.circle")
+                            .font(.system(size: 11)).foregroundStyle(.orange)
                     }
                     HeatmapView(
                         days: store.metrics.heatmapDays,
@@ -193,51 +206,29 @@ public struct DashboardView: View {
 
     private var kpiGrid: some View {
         let m = store.metrics
-        let deltaText: String? = {
-            guard m.yesterdayTokens > 0 else { return nil }
-            let pct = Int(round(Double(m.todayTokens - m.yesterdayTokens) / Double(m.yesterdayTokens) * 100))
-            return pct >= 0 ? "+\(pct)% 较昨日" : "\(pct)% 较昨日"
+        let unavailable = m.codexOnly && m.missingOfficialRange
+        let totalSubtitle: String = {
+            if m.codexOnly {
+                let count = m.officialCodexReportedDays ?? 0
+                return "官方已返回 \(count) 个日期"
+            }
+            if m.officialCodexReportedDays != nil {
+                return "官方 \(TokenFormatter.compactTight(m.totalTokens.officialTokens)) · 其余来源 \(TokenFormatter.compactTight(m.totalTokens.total - m.totalTokens.officialTokens))"
+            }
+            return "输入\(TokenFormatter.compactTight(m.totalTokens.input)) · 输出\(TokenFormatter.compactTight(m.totalTokens.output)) · 缓存\(TokenFormatter.compactTight(m.totalTokens.cached))"
         }()
-        let deltaPositive = m.todayTokens >= m.yesterdayTokens
-
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
-            kpiCard(
-                title: "累计总 Token（\(store.selectedRange.rawValue)）",
-                value: TokenFormatter.compact(m.totalTokens.total),
-                subtitle: m.totalTokens.historicalIndex > 0 ? "日志 \(TokenFormatter.compactTight(m.totalTokens.total - m.totalTokens.historicalIndex)) · 历史索引 \(TokenFormatter.compactTight(m.totalTokens.historicalIndex))" : "输入\(TokenFormatter.compactTight(m.totalTokens.input)) · 输出\(TokenFormatter.compactTight(m.totalTokens.output)) · 缓存\(TokenFormatter.compactTight(m.totalTokens.cached))",
-                badge: nil,
-                badgePositive: true
-            )
-
-            kpiCard(
-                title: "今日消耗",
-                value: TokenFormatter.compact(m.todayTokens),
-                subtitle: {
-                    if m.todayTokens == 0, !m.todayUnloggedCloudSessions.isEmpty {
-                        let count = m.todayUnloggedCloudSessions.reduce(0) { $0 + $1.1 }
-                        return "今日有 \(count) 个桌面云端会话（无本地日志）"
-                    }
-                    return m.yesterdayTokens > 0 ? "昨日 \(TokenFormatter.compact(m.yesterdayTokens))" : "今日实时统计"
-                }(),
-                badge: deltaText,
-                badgePositive: deltaPositive
-            )
-
-            kpiCard(
-                title: "日均 / 峰值",
-                value: TokenFormatter.compact(m.dailyAverage),
-                subtitle: m.peakDay.map { "峰值 \(TokenFormatter.compactTight($0.tokens)) (\($0.dateKey.suffix(5)))" } ?? "暂无峰值记录",
-                badge: nil,
-                badgePositive: true
-            )
-
-            kpiCard(
-                title: "活跃天数",
-                value: "\(m.activeDays) 天",
-                subtitle: m.currentStreak > 0 ? "连续活跃 \(m.currentStreak) 天 🔥" : "今天尚未产生调用",
-                badge: nil,
-                badgePositive: true
-            )
+            kpiCard(title: "昨日用量", value: m.cutoffTokensLabel,
+                    subtitle: (m.historicalCutoff ?? "—") + (m.cutoffDay?.officialCodexAvailable == false ? " · 官方日期未返回" : ""),
+                    badge: nil, badgePositive: true)
+            kpiCard(title: "记录日均 / 峰值", value: unavailable ? "—" : TokenFormatter.compact(m.dailyAverage),
+                    subtitle: m.peakDay.map { "峰值 \(TokenFormatter.compactTight($0.tokens)) (\($0.dateKey.suffix(5)))" } ?? "暂无已记录峰值",
+                    badge: nil, badgePositive: true)
+            kpiCard(title: "累计 Token（\(store.selectedRange.rawValue)）",
+                    value: m.totalTokensLabel, subtitle: totalSubtitle, badge: nil, badgePositive: true)
+            kpiCard(title: "有记录的活跃天数", value: unavailable ? "—" : "\(m.activeDays) 天",
+                    subtitle: m.currentStreak > 0 ? "连续有记录 \(m.currentStreak) 天" : "昨日暂无活跃记录",
+                    badge: nil, badgePositive: true)
         }
     }
 
@@ -298,7 +289,7 @@ public struct DashboardView: View {
     private var agentRankingCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("各 Agent 用量排行")
+                Text("已记录用量排行")
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
                 Text(store.selectedRange.rawValue)
@@ -344,7 +335,9 @@ public struct DashboardView: View {
             .frame(height: 7)
 
             Group {
-                if row.status.health == .unavailable {
+                if row.officialReportedDays == 0 {
+                    Text("未返回").font(.system(size: 11)).foregroundStyle(.orange)
+                } else if row.status.health == .unavailable {
                     Text("无本地日志")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -372,7 +365,7 @@ public struct DashboardView: View {
         let agent = row.agent
         let text = row.precisionBadge
         let tint: Color = {
-            if row.tokens.historicalIndex > 0 || row.status.health == .error { return .orange }
+            if row.officialReportedDays == 0 || row.tokens.historicalIndex > 0 || row.status.health == .error { return .orange }
             switch agent {
             case .codex, .antigravity, .workbuddy, .dsh, .claudeCode:
                 return Color.blue

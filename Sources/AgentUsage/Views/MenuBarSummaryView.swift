@@ -12,33 +12,28 @@ public struct MenuBarSummaryView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("今日 Token 总览")
+                Text("昨日 Token 总览")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Text(TokenFormatter.compact(store.metrics.todayTokens))
+                Text(store.metrics.cutoffTokensLabel)
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color.green)
             }
 
-            if (store.metrics.heatmapDays.last?.breakdown.historicalIndex ?? 0) > 0 {
-                Text("含历史索引归档，非全部为今日实际调用")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.orange)
+            Text("统计截至 \(store.metrics.historicalCutoff ?? "—")")
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+            if store.metrics.cutoffDay?.officialCodexAvailable == false {
+                Label("官方日期未返回，仅含已记录部分", systemImage: "info.circle")
+                    .font(.system(size: 10)).foregroundStyle(.orange)
             }
-
-            if !store.metrics.todayUnloggedCloudSessions.isEmpty {
-                let summary = store.metrics.todayUnloggedCloudSessions
-                    .map { "\($0.0.displayName) \($0.1) 个" }
-                    .joined(separator: "、")
-                Label("今日另有桌面云端会话：\(summary)（无本地 Token 日志）", systemImage: "icloud")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.blue)
+            if store.metrics.officialCodexIsCached {
+                Text("官方数据为上次成功缓存").font(.system(size: 10)).foregroundStyle(.orange)
             }
 
             Divider()
 
             if store.metrics.todayByAgent.isEmpty {
-                Text(store.metrics.todayUnloggedCloudSessions.isEmpty ? "今日暂无新增 Token 调用记录" : "今日暂无本地 Token 日志记录")
+                Text("昨日暂无已记录的 Token 用量")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
@@ -49,7 +44,7 @@ public struct MenuBarSummaryView: View {
                             Circle()
                                 .fill(agent.accentColor)
                                 .frame(width: 7, height: 7)
-                            Text(agent.displayName)
+                            Text(agent.displayName + (agent == .codex ? " · 官方" : ""))
                                 .font(.system(size: 12))
                             Spacer()
                             Text(TokenFormatter.compactTight(tokens))

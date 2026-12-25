@@ -8,7 +8,11 @@ struct AgentUsageMain {
             let sem = DispatchSemaphore(value: 0)
             Task.detached(priority: .userInitiated) {
                 let start = Date()
-                let coordinator = UsageScanCoordinator()
+                let cacheURL = ProcessInfo.processInfo.environment["AGENTUSAGE_CACHE_PATH"].map { URL(fileURLWithPath: $0) }
+                let codexOnly = CommandLine.arguments.contains("--codex-only")
+                let coordinator = UsageScanCoordinator(
+                    collectors: codexOnly ? [CodexCollector()] : nil,
+                    cache: ScanCache(cacheURL: cacheURL))
                 let (records, statuses) = await coordinator.scanAll(forceFullRescan: CommandLine.arguments.contains("--full"))
                 let elapsed = Date().timeIntervalSince(start)
                 let metrics = UsageAggregator.compute(
@@ -25,7 +29,13 @@ struct AgentUsageMain {
                              metrics.activeDays,
                              metrics.currentStreak))
                 for rank in metrics.agentRanks {
-                    print("  - \(rank.agent.displayName) [\(rank.agent.precisionBadge)]: \(TokenFormatter.compact(rank.tokens.total)) (\(rank.activeDays)d) | \(rank.status.note)")
+                    print("  - \(rank.agent.displayName) [\(rank.precisionBadge)]: \(TokenFormatter.compact(rank.tokens.total)) (\(rank.activeDays)d) | \(rank.status.note)")
+                }
+                if CommandLine.arguments.contains("--codex-detail") {
+                    for record in records.filter({ $0.agent == .codex }).sorted(by: { $0.dateKey < $1.dateKey }) {
+                        let b = record.tokens
+                        print("CODEX \(record.dateKey) total=\(b.total) input=\(b.input) cached=\(b.cached) output=\(b.output) historical=\(b.historicalIndex) requests=\(record.requestCount)")
+                    }
                 }
                 sem.signal()
             }

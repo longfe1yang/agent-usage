@@ -60,6 +60,16 @@ public struct DailyTrendChartView: View {
                         tokens: b.cached
                     ))
                 }
+                if b.historicalIndex > 0 {
+                    result.append(ChartSegmentPoint(
+                        id: "\(day.dateKey)#historical",
+                        date: day.date,
+                        dateKey: day.dateKey,
+                        seriesName: "历史索引",
+                        color: Color(red: 0.83, green: 0.60, blue: 0.25),
+                        tokens: b.historicalIndex
+                    ))
+                }
                 if b.output > 0 {
                     result.append(ChartSegmentPoint(
                         id: "\(day.dateKey)#output",
@@ -87,7 +97,8 @@ public struct DailyTrendChartView: View {
                 ("输入", Color(red: 0.23, green: 0.51, blue: 0.96)),
                 ("缓存命中", Color(red: 0.13, green: 0.77, blue: 0.37)),
                 ("输出", Color(red: 0.58, green: 0.35, blue: 0.96)),
-            ]
+                ("历史索引", Color(red: 0.83, green: 0.60, blue: 0.25)),
+            ].filter { item in points.contains { $0.seriesName == item.0 } }
         }
     }
 

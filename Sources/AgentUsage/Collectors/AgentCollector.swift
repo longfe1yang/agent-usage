@@ -39,6 +39,7 @@ public struct DashboardMetrics: Sendable {
     public var heatmapThresholds: [Int64] // 4 thresholds splitting levels 1..4
     public var agentRanks: [AgentRankRow]
     public var todayByAgent: [(AgentKind, Int64)]
+    public var todayUnloggedCloudSessions: [(AgentKind, Int)]
 }
 
 public enum UsageAggregator {
@@ -171,8 +172,27 @@ public enum UsageAggregator {
         // Current consecutive streak ending today or yesterday
         let currentStreak = computeStreak(activeDateKeys: Set(byDateAll.values.filter { $0.totalTokens > 0 }.map(\.dateKey)), now: now, calendar: calendar)
 
+        let statusMap = Dictionary(uniqueKeysWithValues: statuses.map { ($0.agent, $0) })
+        var cloudSessionsByDate: [String: [AgentKind: Int]] = [:]
+        for status in statuses where selectedAgents.contains(status.agent) {
+            for (dateKey, count) in status.unloggedCloudSessionsByDay where count > 0 {
+                cloudSessionsByDate[dateKey, default: [:]][status.agent, default: 0] += count
+            }
+        }
+        let todayUnloggedCloudSessions: [(AgentKind, Int)] = (cloudSessionsByDate[todayKey] ?? [:])
+            .map { ($0.key, $0.value) }
+            .sorted {
+                if $0.1 != $1.1 { return $0.1 > $1.1 }
+                return $0.0.displayName < $1.0.displayName
+            }
+
         // Heatmap always covers the trailing 53 weeks (371 days aligned to Sunday/Monday)
-        let heatmapDays = buildHeatmapDays(byDate: byDateAll, now: now, calendar: calendar)
+        let heatmapDays = buildHeatmapDays(
+            byDate: byDateAll,
+            cloudSessionsByDate: cloudSessionsByDate,
+            now: now,
+            calendar: calendar
+        )
         let nonZeroHeatmapTotals = heatmapDays.map(\.totalTokens).filter { $0 > 0 }.sorted()
         let thresholds = computeQuantileThresholds(sortedPositiveValues: nonZeroHeatmapTotals)
 
@@ -192,7 +212,6 @@ public enum UsageAggregator {
         }
 
         let grandTotalForShare = max(1, totalsByAgent.values.reduce(Int64(0)) { $0 + $1.total })
-        let statusMap = Dictionary(uniqueKeysWithValues: statuses.map { ($0.agent, $0) })
 
         let ranks: [AgentRankRow] = AgentKind.allCases.map { agent in
             let breakdown = totalsByAgent[agent] ?? .zero
@@ -223,7 +242,8 @@ public enum UsageAggregator {
             heatmapDays: heatmapDays,
             heatmapThresholds: thresholds,
             agentRanks: ranks,
-            todayByAgent: todayByAgent
+            todayByAgent: todayByAgent,
+            todayUnloggedCloudSessions: todayUnloggedCloudSessions
         )
     }
 
@@ -274,7 +294,12 @@ public enum UsageAggregator {
         return 4
     }
 
-    private static func buildHeatmapDays(byDate: [String: DayAggregate], now: Date, calendar: Calendar) -> [DayAggregate] {
+    private static func buildHeatmapDays(
+        byDate: [String: DayAggregate],
+        cloudSessionsByDate: [String: [AgentKind: Int]],
+        now: Date,
+        calendar: Calendar
+    ) -> [DayAggregate] {
         let todayKey = DateKeyHelper.key(from: now, calendar: calendar)
         let endDate = DateKeyHelper.date(from: todayKey, calendar: calendar) ?? now
         // Align start to Sunday of the week 52 weeks prior (so 53 columns total)
@@ -287,7 +312,9 @@ public enum UsageAggregator {
         var cursor = startDate
         while cursor <= endDate {
             let k = DateKeyHelper.key(from: cursor, calendar: calendar)
-            if let existing = byDate[k] {
+            let cloud = cloudSessionsByDate[k] ?? [:]
+            if var existing = byDate[k] {
+                existing.unloggedCloudSessions = cloud
                 result.append(existing)
             } else {
                 result.append(DayAggregate(
@@ -296,7 +323,8 @@ public enum UsageAggregator {
                     totalTokens: 0,
                     breakdown: .zero,
                     byAgent: [:],
-                    requestCount: 0
+                    requestCount: 0,
+                    unloggedCloudSessions: cloud
                 ))
             }
             guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }

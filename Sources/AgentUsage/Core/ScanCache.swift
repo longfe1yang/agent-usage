@@ -4,11 +4,13 @@ public struct CachedFileEntry: Codable, Sendable {
     public var mtime: Double
     public var size: Int64
     public var records: [DailyAgentUsage]
+    public var codexRollout: CodexRollout?
 
-    public init(mtime: Double, size: Int64, records: [DailyAgentUsage]) {
+    public init(mtime: Double, size: Int64, records: [DailyAgentUsage], codexRollout: CodexRollout? = nil) {
         self.mtime = mtime
         self.size = size
         self.records = records
+        self.codexRollout = codexRollout
     }
 }
 
@@ -20,7 +22,7 @@ private struct ScanCachePayload: Codable {
 /// File-level incremental scan cache keyed by `(filePath, mtime, fileSize)`.
 /// Avoids re-parsing hundreds of unchanged `.jsonl` / `.db` files on refresh.
 public actor ScanCache {
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 
     private let cacheURL: URL
     private var entries: [String: CachedFileEntry] = [:]
@@ -52,6 +54,16 @@ public actor ScanCache {
 
     public func store(path: String, mtime: Double, size: Int64, records: [DailyAgentUsage]) {
         entries[path] = CachedFileEntry(mtime: mtime, size: size, records: records)
+        isDirty = true
+    }
+
+    public func lookupCodex(path: String, mtime: Double, size: Int64) -> CodexRollout? {
+        guard let hit = entries[path], abs(hit.mtime - mtime) < 0.001, hit.size == size else { return nil }
+        return hit.codexRollout
+    }
+
+    public func storeCodex(path: String, mtime: Double, size: Int64, rollout: CodexRollout) {
+        entries[path] = CachedFileEntry(mtime: mtime, size: size, records: [], codexRollout: rollout)
         isDirty = true
     }
 

@@ -197,7 +197,9 @@ public struct HeatmapView: View {
     private func popoverOrigin(for day: DayAggregate, anchor: CGRect, in container: CGSize) -> CGPoint {
         let popW: CGFloat = 216
         let agentRows = min(4, day.byAgent.values.filter { $0.total > 0 }.count)
-        let popH: CGFloat = agentRows > 0 ? (82 + CGFloat(agentRows) * 19) : 68
+        let popH: CGFloat = (agentRows > 0 ? (82 + CGFloat(agentRows) * 19) : 68)
+            + (day.breakdown.historicalIndex > 0 ? 22 : 0)
+            + (day.unloggedCloudSessions.isEmpty ? 0 : 22)
         let gap: CGFloat = 10
         let edgePad: CGFloat = 10
 
@@ -247,10 +249,26 @@ public struct HeatmapView: View {
                     .monospacedDigit()
                     .foregroundStyle(day.totalTokens > 0 ? Color.green : .secondary)
                 if day.totalTokens > 0 {
-                    Text("Tokens · \(day.requestCount)次")
+                    Text(day.breakdown.historicalIndex > 0 ? "Tokens · 日志 \(day.requestCount) 次" : "Tokens · \(day.requestCount)次")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            if day.breakdown.historicalIndex > 0 {
+                Text("索引归档 \(TokenFormatter.compactTight(day.breakdown.historicalIndex))（非实际调用日）")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+            }
+
+            if !day.unloggedCloudSessions.isEmpty {
+                let cloudSummary = day.unloggedCloudSessions
+                    .sorted { $0.value > $1.value }
+                    .map { "\($0.key.displayName) \($0.value) 个" }
+                    .joined(separator: "、")
+                Text("桌面云端会话 \(cloudSummary)（无本地日志）")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.blue)
             }
 
             if !sortedAgents.isEmpty {

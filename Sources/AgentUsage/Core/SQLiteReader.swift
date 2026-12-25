@@ -44,6 +44,7 @@ public enum SQLiteValue: Sendable {
 public enum SQLiteReaderError: Error, Sendable {
     case openFailed(String)
     case prepareFailed(String)
+    case stepFailed(String)
 }
 
 public final class SQLiteReader {
@@ -63,6 +64,7 @@ public final class SQLiteReader {
             throw SQLiteReaderError.openFailed(msg)
         }
         self.db = handle
+        if !immutable { sqlite3_busy_timeout(handle, 250) }
     }
 
     deinit {
@@ -83,7 +85,8 @@ public final class SQLiteReader {
 
         let colCount = Int(sqlite3_column_count(stmt))
         var rows: [[SQLiteValue]] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        var step = sqlite3_step(stmt)
+        while step == SQLITE_ROW {
             var row: [SQLiteValue] = []
             row.reserveCapacity(colCount)
             for idx in 0..<colCount {
@@ -111,7 +114,9 @@ public final class SQLiteReader {
                 }
             }
             rows.append(row)
+            step = sqlite3_step(stmt)
         }
+        guard step == SQLITE_DONE else { throw SQLiteReaderError.stepFailed(String(cString: sqlite3_errmsg(db))) }
         return rows
     }
 }

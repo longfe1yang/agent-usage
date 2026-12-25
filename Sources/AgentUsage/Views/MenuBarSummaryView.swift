@@ -20,10 +20,25 @@ public struct MenuBarSummaryView: View {
                     .foregroundStyle(Color.green)
             }
 
+            if (store.metrics.heatmapDays.last?.breakdown.historicalIndex ?? 0) > 0 {
+                Text("含历史索引归档，非全部为今日实际调用")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+            }
+
+            if !store.metrics.todayUnloggedCloudSessions.isEmpty {
+                let summary = store.metrics.todayUnloggedCloudSessions
+                    .map { "\($0.0.displayName) \($0.1) 个" }
+                    .joined(separator: "、")
+                Label("今日另有桌面云端会话：\(summary)（无本地 Token 日志）", systemImage: "icloud")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.blue)
+            }
+
             Divider()
 
             if store.metrics.todayByAgent.isEmpty {
-                Text("今日暂无新增 Token 调用记录")
+                Text(store.metrics.todayUnloggedCloudSessions.isEmpty ? "今日暂无新增 Token 调用记录" : "今日暂无本地 Token 日志记录")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)

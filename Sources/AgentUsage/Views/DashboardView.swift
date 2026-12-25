@@ -17,6 +17,19 @@ public struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     agentFilterRow
                     kpiGrid
+                    if store.metrics.heatmapDays.contains(where: { $0.breakdown.historicalIndex > 0 }) {
+                        Label("Codex 历史索引按最后更新时间归档；热力图、峰值和活跃天数包含非精确日期。", systemImage: "info.circle")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                    }
+                    if !store.metrics.todayUnloggedCloudSessions.isEmpty {
+                        let summary = store.metrics.todayUnloggedCloudSessions
+                            .map { "\($0.0.displayName) \($0.1) 个" }
+                            .joined(separator: "、")
+                        Label("检测到今日桌面云端会话（\(summary)），客户端未落盘本地 Token 日志，未计入 Token 总量。", systemImage: "icloud")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.blue)
+                    }
                     HeatmapView(
                         days: store.metrics.heatmapDays,
                         thresholds: store.metrics.heatmapThresholds,
@@ -191,7 +204,7 @@ public struct DashboardView: View {
             kpiCard(
                 title: "累计总 Token（\(store.selectedRange.rawValue)）",
                 value: TokenFormatter.compact(m.totalTokens.total),
-                subtitle: "输入\(TokenFormatter.compactTight(m.totalTokens.input)) · 输出\(TokenFormatter.compactTight(m.totalTokens.output)) · 缓存\(TokenFormatter.compactTight(m.totalTokens.cached))",
+                subtitle: m.totalTokens.historicalIndex > 0 ? "日志 \(TokenFormatter.compactTight(m.totalTokens.total - m.totalTokens.historicalIndex)) · 历史索引 \(TokenFormatter.compactTight(m.totalTokens.historicalIndex))" : "输入\(TokenFormatter.compactTight(m.totalTokens.input)) · 输出\(TokenFormatter.compactTight(m.totalTokens.output)) · 缓存\(TokenFormatter.compactTight(m.totalTokens.cached))",
                 badge: nil,
                 badgePositive: true
             )
@@ -199,7 +212,13 @@ public struct DashboardView: View {
             kpiCard(
                 title: "今日消耗",
                 value: TokenFormatter.compact(m.todayTokens),
-                subtitle: m.yesterdayTokens > 0 ? "昨日 \(TokenFormatter.compact(m.yesterdayTokens))" : "今日实时统计",
+                subtitle: {
+                    if m.todayTokens == 0, !m.todayUnloggedCloudSessions.isEmpty {
+                        let count = m.todayUnloggedCloudSessions.reduce(0) { $0 + $1.1 }
+                        return "今日有 \(count) 个桌面云端会话（无本地日志）"
+                    }
+                    return m.yesterdayTokens > 0 ? "昨日 \(TokenFormatter.compact(m.yesterdayTokens))" : "今日实时统计"
+                }(),
                 badge: deltaText,
                 badgePositive: deltaPositive
             )
@@ -344,14 +363,16 @@ public struct DashboardView: View {
             }
             .frame(width: 96, alignment: .trailing)
 
-            badgePill(for: row.agent)
+            badgePill(for: row)
         }
-        .help(row.status.note)
+        .help(row.status.note + (row.tokens.historicalIndex > 0 ? "\n本区间历史索引：\(TokenFormatter.integer(row.tokens.historicalIndex)) Token；无调用日期及类型明细。" : ""))
     }
 
-    private func badgePill(for agent: AgentKind) -> some View {
-        let text = agent.precisionBadge
+    private func badgePill(for row: AgentRankRow) -> some View {
+        let agent = row.agent
+        let text = row.precisionBadge
         let tint: Color = {
+            if row.tokens.historicalIndex > 0 || row.status.health == .error { return .orange }
             switch agent {
             case .codex, .antigravity, .workbuddy, .dsh, .claudeCode:
                 return Color.blue

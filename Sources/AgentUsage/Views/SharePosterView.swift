@@ -178,7 +178,7 @@ public struct SharePosterCanvas: View {
     private var heroCard: some View {
         VStack(spacing: 14) {
             VStack(spacing: 4) {
-                Text("累计消耗 Tokens")
+                Text(metrics.totalTokens.historicalIndex > 0 ? "累计消耗 Tokens（历史索引按更新时间归档）" : "累计消耗 Tokens")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(secondaryText)
 
@@ -199,6 +199,10 @@ public struct SharePosterCanvas: View {
                 heroSubMetric(title: "输出", value: TokenFormatter.compactTight(metrics.totalTokens.output))
                 Rectangle().fill(cardStroke).frame(width: 1, height: 28)
                 heroSubMetric(title: "缓存命中", value: TokenFormatter.compactTight(metrics.totalTokens.cached))
+                if metrics.totalTokens.historicalIndex > 0 {
+                    Rectangle().fill(cardStroke).frame(width: 1, height: 28)
+                    heroSubMetric(title: "历史索引", value: TokenFormatter.compactTight(metrics.totalTokens.historicalIndex))
+                }
             }
 
             HStack(spacing: 14) {
@@ -262,7 +266,7 @@ public struct SharePosterCanvas: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(heatmapPeriod.sectionTitle)
+                Text(cols.joined().contains(where: { ($0?.breakdown.historicalIndex ?? 0) > 0 }) ? heatmapPeriod.sectionTitle + "（含索引归档日）" : heatmapPeriod.sectionTitle)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(primaryText)
                 Spacer()

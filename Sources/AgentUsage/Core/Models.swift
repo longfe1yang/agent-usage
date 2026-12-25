@@ -52,21 +52,25 @@ public enum AgentKind: String, CaseIterable, Codable, Identifiable, Sendable, Ha
     }
 }
 
-public struct TokenBreakdown: Codable, Equatable, Sendable {
+public struct TokenBreakdown: Codable, Hashable, Sendable {
     public var input: Int64
     public var output: Int64
     public var cached: Int64
     public var reasoning: Int64
     public var total: Int64
+    /// Thread-level historical totals without per-call dates or token-type detail.
+    /// Included in total, never included in input/output/cached.
+    public var historicalIndex: Int64
 
     public static let zero = TokenBreakdown(input: 0, output: 0, cached: 0, reasoning: 0, total: 0)
 
-    public init(input: Int64 = 0, output: Int64 = 0, cached: Int64 = 0, reasoning: Int64 = 0, total: Int64? = nil) {
+    public init(input: Int64 = 0, output: Int64 = 0, cached: Int64 = 0, reasoning: Int64 = 0, total: Int64? = nil, historicalIndex: Int64 = 0) {
         self.input = max(0, input)
         self.output = max(0, output)
         self.cached = max(0, cached)
         self.reasoning = max(0, reasoning)
-        let computed = self.input + self.output
+        self.historicalIndex = max(0, historicalIndex)
+        let computed = self.input + self.output + self.historicalIndex
         if let explicit = total, explicit > 0 {
             self.total = explicit
         } else {
@@ -80,6 +84,7 @@ public struct TokenBreakdown: Codable, Equatable, Sendable {
         cached += other.cached
         reasoning += other.reasoning
         total += other.total
+        historicalIndex += other.historicalIndex
     }
 
     public static func + (lhs: TokenBreakdown, rhs: TokenBreakdown) -> TokenBreakdown {
@@ -129,6 +134,9 @@ public struct AgentSourceStatus: Identifiable, Equatable, Sendable {
     public var scannedFiles: Int
     public var lastActiveDate: String?
     public var note: String
+    /// Sessions hosted on cloud (e.g. Codex Desktop chatgpt/tpp threads) whose
+    /// token counts are not persisted locally. Kept strictly separate from token totals.
+    public var unloggedCloudSessionsByDay: [String: Int]
 
     public var id: String { agent.rawValue }
 
@@ -137,13 +145,15 @@ public struct AgentSourceStatus: Identifiable, Equatable, Sendable {
         health: SourceHealth,
         scannedFiles: Int = 0,
         lastActiveDate: String? = nil,
-        note: String = ""
+        note: String = "",
+        unloggedCloudSessionsByDay: [String: Int] = [:]
     ) {
         self.agent = agent
         self.health = health
         self.scannedFiles = scannedFiles
         self.lastActiveDate = lastActiveDate
         self.note = note
+        self.unloggedCloudSessionsByDay = unloggedCloudSessionsByDay
     }
 }
 
@@ -183,6 +193,7 @@ public struct DayAggregate: Identifiable, Equatable, Sendable {
     public var breakdown: TokenBreakdown
     public var byAgent: [AgentKind: TokenBreakdown]
     public var requestCount: Int
+    public var unloggedCloudSessions: [AgentKind: Int] = [:]
 
     public var id: String { dateKey }
 }
@@ -196,6 +207,14 @@ public struct AgentRankRow: Identifiable, Equatable, Sendable {
     public var status: AgentSourceStatus
 
     public var id: String { agent.rawValue }
+
+    public var precisionBadge: String {
+        if status.health == .error { return "不完整" }
+        if tokens.historicalIndex > 0 {
+            return tokens.historicalIndex == tokens.total ? "索引" : "混合"
+        }
+        return agent.precisionBadge
+    }
 }
 
 public enum DateKeyHelper {
